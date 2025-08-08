@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Manual Kart Race Tracker — MKC</title>
+<style>
+  :root{font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;margin:0;padding:0;color:#111}
+  body{margin:0;background:#f7f7f9;display:flex;flex-direction:column;min-height:100vh}
+  header{background:#0b5cff;color:white;padding:14px 18px;display:flex;align-items:center;gap:12px}
+  header h1{font-size:18px;margin:0}
+  main{padding:16px;flex:1;display:grid;grid-template-columns:360px 1fr;gap:16px}
+  .panel{background:white;border-radius:8px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .setup h2,.controls h2{margin:0 0 8px 0;font-size:16px}
+  label{font-size:13px;color:#333}
+  input[type="text"],input[type="number"],select{width:100%;padding:10px;margin-top:6px;border-radius:6px;border:1px solid #ddd;font-size:14px;box-sizing:border-box}
+  .kart-list{margin-top:10px;display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto;padding-right:6px}
+  .kart-item{display:flex;gap:8px;align-items:center}
+  .kart-item input{flex:1}
+  button{cursor:pointer;border:0;background:#0b5cff;color:white;padding:10px 12px;border-radius:8px;font-size:14px}
+  .secondary{background:#f1f4ff;color:#0b5cff;border:1px solid #dfe8ff}
+  .small{padding:6px 8px;font-size:13px;border-radius:6px}
+  .big-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+  .track-area{display:flex;flex-direction:column;gap:12px;height:calc(100vh - 120px)}
+  .lap-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+  .lap-btn{background:#0b5cff;color:white;padding:18px;border-radius:10px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+  .kart-number{font-weight:700;font-size:20px;opacity:0.95}
+  .lap-count{font-size:18px;opacity:0.95}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
+  th{background:#fafafa;position:sticky;top:0}
+  .pos{width:48px}
+  .actions{display:flex;gap:8px}
+  .status-lap{font-weight:600;color:#ff4d4f}
+  footer{padding:10px;background:#fff;display:flex;gap:10px;align-items:center;justify-content:center;border-top:1px solid #eee}
+  .muted{color:#666;font-size:13px}
+  .controls-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .penalty-small{background:#ffb3b3;color:#6b0000;padding:6px 8px;border-radius:6px}
+  .export-btn{background:#06b554}
+  .print-view{padding:18px}
+  @media(max-width:900px){main{grid-template-columns:1fr;padding:10px} .lap-buttons{grid-template-columns:repeat(2,1fr)}}
+</style>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0b5cff">
+</head>
+<body>
+<header>
+  <div style="width:44px;height:44px;border-radius:8px;background:white;display:grid;place-items:center;color:#0b5cff;font-weight:700">MKC</div>
+  <h1>Manual Kart Race Tracker — MKC</h1>
+  <div style="margin-left:auto;font-size:13px;opacity:.9" id="clock"></div>
+</header>
+<main>
+  <section class="panel setup" id="setupPanel">
+    <h2>1) Setup race</h2>
+    <label>Race name (optional)</label>
+    <input id="raceName" placeholder="Heat 1 / Sprint / Practice" />
+    <label style="margin-top:8px">Enter kart numbers (comma or space separated) or add individually</label>
+    <input id="kartInput" placeholder="e.g. 1,2,3,4,5 or 7 8 9" />
+    <div class="controls-row">
+      <button class="small" id="addKartsBtn">Add Karts</button>
+      <button class="secondary small" id="clearKartsBtn">Clear List</button>
+      <button class="secondary small" id="loadSavedBtn">Load saved</button>
+    </div>
+
+    <div class="kart-list" id="kartList"></div>
+
+    <div style="margin-top:10px">
+      <label>Laps to finish (leave empty for unlimited)</label>
+      <input id="lapLimit" type="number" min="1" placeholder="e.g. 12" />
+      <div class="controls-row">
+        <button id="startRaceBtn">Start Race</button>
+        <button class="secondary" id="previewBtn">Preview/Print Results</button>
+      </div>
+    </div>
+
+    <hr style="margin:12px 0"/>
+    <div class="muted">Tip: After race starts, use the big buttons on the right to record each kart crossing. The table auto-sorts by laps & last cross time.</div>
+  </section>
+
+  <section class="panel track-area">
+    <div class="controls">
+      <h2>2) Live Race Dashboard</h2>
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="muted">Race:</div><div id="liveRaceName" style="font-weight:700"></div>
+        <div style="margin-left:auto;display:flex;gap:8px">
+          <button class="small secondary" id="pauseBtn">Pause</button>
+          <button class="small penalty-small" id="penaltyQuickBtn">Quick +5s</button>
+          <button class="small secondary" id="undoBtn">Undo last</button>
+          <button class="small" id="newRaceBtn">New Race</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div style="flex:1">
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+          <div class="muted">Laps / Positions</div>
+          <div class="muted">Laps to finish: <span id="showLapLimit">—</span></div>
+        </div>
+        <div style="margin-top:8px;overflow:auto;max-height:46vh">
+          <table id="resultsTable">
+            <thead><tr><th class="pos">Pos</th><th>Kart #</th><th>Laps</th><th>Gap</th><th>Status</th><th>Penalties</th><th>Actions</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="width:420px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="muted">Big Lap Clicker</div>
+          <div style="display:flex;gap:8px">
+            <button class="secondary small" id="toggleSoundBtn">Sound: On</button>
+            <button class="secondary small" id="darkBtn">Theme</button>
+          </div>
+        </div>
+        <div class="lap-buttons" id="lapButtons"></div>
+
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+          <button id="exportCsv" class="export-btn small">Export CSV</button>
+          <button id="printBtn" class="secondary small">Print Results</button>
+          <button id="saveBtn" class="small">Save</button>
+        </div>
+
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="muted">Made for MKC — Manual lap tracker. Works offline. • </div>
+  <div style="margin-left:8px"><button id="helpBtn" class="small secondary">Help</button></div>
+</footer>
+
+<!-- Simple modal for penalty input -->
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);align-items:center;justify-content:center">
+  <div style="background:white;padding:14px;border-radius:8px;min-width:320px;box-shadow:0 8px 30px rgba(0,0,0,.2)">
+    <h3 style="margin:0 0 8px 0">Add Penalty</h3>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <label style="min-width:70px">Kart #</label><input id="penKart" style="flex:1" />
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <label style="min-width:70px">Type</label>
+      <select id="penType"><option value="time">Time (s)</option><option value="lap">Lap(s)</option><option value="note">Note only</option></select>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <label style="min-width:70px">Amount</label><input id="penAmount" type="number" value="5" />
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="secondary small" id="cancelPen">Cancel</button>
+      <button id="applyPen" class="small">Apply</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Basic app state
+let state = {
+  raceName: '',
+  started: false,
+  paused: false,
+  lapLimit: null,
+  karts: [], // {id: '7', laps:0, penalties:[], lastTs: null, history: []}
+  actions: [] // undo stack
+};
+
+const $ = sel => document.querySelector(sel);
+const $$ = sel => Array.from(document.querySelectorAll(sel));
+
+function nowTs(){ return Date.now(); }
+function fmtTimeDiff(ms){
+  if(ms===null || ms===undefined) return '—';
+  const s = Math.round(ms/100)/10; // 0.1s steps
+  if(s<60) return s+'s';
+  const mm = Math.floor(s/60);
+  const ss = Math.round((s - mm*60)*10)/10;
+  return mm+'m '+ss+'s';
+}
+
+function renderSetupList(){
+  const wrap = $('#kartList'); wrap.innerHTML='';
+  state.karts.forEach(k => {
+    const div = document.createElement('div'); div.className='kart-item';
+    const inp = document.createElement('input'); inp.value = k.id; inp.disabled = true;
+    const del = document.createElement('button'); del.textContent='Remove'; del.className='secondary small';
+    del.onclick = ()=>{ state.karts = state.karts.filter(x=>x.id!==k.id); saveStateToTemp(); renderSetupList(); renderLapButtons(); renderTable(); };
+    div.appendChild(inp); div.appendChild(del);
+    wrap.appendChild(div);
+  });
+}
+
+function addKartsFromInput(){
+  const raw = $('#kartInput').value.trim();
+  if(!raw) return;
+  const parts = raw.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+  for(const p of parts){
+    if(!state.karts.find(k=>k.id===p)) state.karts.push({id:p,laps:0,penalties:[],lastTs:null,history:[]});
+  }
+  $('#kartInput').value='';
+  renderSetupList(); renderLapButtons(); saveStateToTemp();
+}
+
+function clearKarts(){ state.karts=[]; renderSetupList(); renderLapButtons(); renderTable(); saveStateToTemp(); }
+
+function renderLapButtons(){
+  const wrap = $('#lapButtons'); wrap.innerHTML='';
+  state.karts.forEach(k => {
+    const btn = document.createElement('button'); btn.className='lap-btn';
+    btn.innerHTML = `<div class="kart-number">${k.id}</div><div class="lap-count">${k.laps}</div>`;
+    btn.onclick = ()=>{ if(state.paused) return; recordLap(k.id); };
+    wrap.appendChild(btn);
+  });
+}
+
+function sortKarts(){
+  // sort by laps desc, then lastTs desc (more recent crossing = ahead)
+  const arr = state.karts.slice();
+  arr.sort((a,b)=>{
+    if(a.laps!==b.laps) return b.laps - a.laps;
+    const ta = a.lastTs || 0, tb = b.lastTs || 0;
+    return tb - ta;
+  });
+  return arr;
+}
+
+function computeGaps(sorted){
+  if(sorted.length===0) return {};
+  const leader = sorted[0];
+  const leaderLap = leader.laps;
+  const leaderTs = leader.lastTs || nowTs();
+  const gaps = {};
+  for(const k of sorted){
+    if(k.id === leader.id){ gaps[k.id]='-'; continue; }
+    if(k.laps < leaderLap){
+      const lapDown = leaderLap - k.laps;
+      gaps[k.id] = lapDown + 'L';
+    } else {
+      // same lap: compute time gap using lastTs
+      if(k.lastTs && leaderTs) gaps[k.id] = fmtTimeDiff(leaderTs - k.lastTs);
+      else gaps[k.id]='—';
+    }
+  }
+  return gaps;
+}
+
+function renderTable(){
+  const tbody = $('#resultsTable tbody'); tbody.innerHTML='';
+  const sorted = sortKarts();
+  const gaps = computeGaps(sorted);
+  $('#showLapLimit').textContent = state.lapLimit || '—';
+  $('#liveRaceName').textContent = state.raceName || '—';
+  sorted.forEach((k, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="pos">${idx+1}</td>
+      <td>${k.id}</td>
+      <td>${k.laps}</td>
+      <td>${gaps[k.id]||'—'}</td>
+      <td>${k.laps < (sorted[0].laps - 0) - 0 ? '<span class="status-lap">LAPPED</span>' : 'Racing'}</td>
+      <td>${formatPenalties(k.penalties)}</td>
+      <td class="actions">
+        <button class="small" onclick="recordLap('${k.id}')">+ Lap</button>
+        <button class="small secondary" onclick="openPenalty('${k.id}')">Penalty</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function formatPenalties(pens){
+  if(!pens || pens.length===0) return '0';
+  return pens.map(p=>{
+    if(p.type==='time') return p.amount+'s';
+    if(p.type==='lap') return p.amount+'L';
+    return p.note || 'note';
+  }).join(', ');
+}
+
+function recordLap(id){
+  const kart = state.karts.find(k=>k.id===id); if(!kart) return;
+  const ts = nowTs();
+  const prev = {type:'lap',kart:id,at:ts,prevLaps:kart.laps,prevTs:kart.lastTs||null};
+  kart.laps += 1;
+  kart.lastTs = ts;
+  kart.history.push({action:'lap',at:ts});
+  state.actions.push(prev);
+  saveStateToTemp();
+  renderLapButtons();
+  renderTable();
+  playClick();
+  checkFinish();
+}
+
+function openPenalty(id){
+  $('#modal').style.display='flex';
+  $('#penKart').value = id || '';
+  $('#penAmount').value = 5;
+  $('#penType').value = 'time';
+}
+
+function applyPenalty(){
+  const kartId = $('#penKart').value.trim();
+  if(!kartId) return alert('Enter kart #');
+  const k = state.karts.find(x=>x.id===kartId); if(!k) return alert('Kart not found');
+  const type = $('#penType').value; const amt = Number($('#penAmount').value) || 0;
+  const pen = {type,amount:amt,at:nowTs()};
+  k.penalties.push(pen);
+  state.actions.push({type:'penalty',kart:kartId,pen:pen});
+  $('#modal').style.display='none';
+  saveStateToTemp(); renderTable();
+}
+
+function cancelPenalty(){ $('#modal').style.display='none'; }
+
+function undoLast(){
+  const a = state.actions.pop(); if(!a) return alert('Nothing to undo');
+  if(a.type==='lap' || a.type===undefined){
+    // lap action stored earlier without explicit type
+    const kart = state.karts.find(k=>k.id===a.kart);
+    if(kart){
+      kart.laps = a.prevLaps;
+      kart.lastTs = a.prevTs;
+      // remove last history entry
+      kart.history.pop();
+    }
+  } else if(a.type==='penalty'){
+    const kart = state.karts.find(k=>k.id===a.kart);
+    if(kart){
+      kart.penalties = kart.penalties.filter(p=>p!==a.pen);
+    }
+  }
+  saveStateToTemp(); renderLapButtons(); renderTable();
+}
+
+function saveStateToTemp(){
+  try{ localStorage.setItem('mkc_race_state', JSON.stringify(state)); }catch(e){}
+}
+
+function loadStateFromTemp(){
+  try{
+    const raw = localStorage.getItem('mkc_race_state');
+    if(raw){ state = JSON.parse(raw); renderSetupList(); renderLapButtons(); renderTable(); }
+  }catch(e){console.error(e)}
+}
+
+function startRace(){
+  if(state.karts.length===0) return alert('Add at least one kart');
+  state.raceName = $('#raceName').value.trim();
+  const lapLimitVal = Number($('#lapLimit').value) || null;
+  state.lapLimit = lapLimitVal;
+  state.started = true; state.paused=false;
+  // Ensure each kart has structure
+  state.karts = state.karts.map(k=>({id:k.id,laps:k.laps||0,penalties:k.penalties||[],lastTs:k.lastTs||null,history:k.history||[]}));
+  saveStateToTemp();
+  renderTable(); renderLapButtons();
+  $('#setupPanel').scrollIntoView({behavior:'smooth'});
+}
+
+function newRace(){
+  if(!confirm('Start a new race? Current race data will be cleared.')) return;
+  state = {raceName:'',started:false,paused:false,lapLimit:null,karts:[],actions:[]};
+  saveStateToTemp();
+  renderSetupList(); renderLapButtons(); renderTable();
+}
+
+function exportCsv(){
+  const rows = [['Pos','Kart','Laps','Gap','Status','Penalties']];
+  const sorted = sortKarts(); const gaps = computeGaps(sorted);
+  sorted.forEach((k,idx)=> rows.push([idx+1,k.id,k.laps,gaps[k.id]||'',k.laps < (sorted[0].laps - 0) - 0 ? 'Lapped' : 'Racing', formatPenalties(k.penalties)]));
+  const csv = rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv],{type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download = (state.raceName || 'race') + '_results.csv'; document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function previewPrint(){
+  const sorted = sortKarts(); const gaps = computeGaps(sorted);
+  const w = window.open('','_blank');
+  const html = `
+  <html><head><title>Race Results</title>
+  <style>body{font-family:Arial;padding:18px}table{width:100%;border-collapse:collapse}th,td{padding:8px;border:1px solid #ddd;text-align:left}th{background:#f7f7f7}</style>
+    <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0b5cff">
+</head><body>
+  <h2>Race Results — ${escapeHtml(state.raceName||'Untitled')}</h2>
+  <table><thead><tr><th>Pos</th><th>Kart</th><th>Laps</th><th>Gap</th><th>Status</th><th>Penalties</th></tr></thead><tbody>${sorted.map((k,idx)=>`<tr><td>${idx+1}</td><td>${k.id}</td><td>${k.laps}</td><td>${gaps[k.id]||''}</td><td>${k.laps < (sorted[0].laps - 0) - 0 ? 'Lapped' : 'Racing'}</td><td>${escapeHtml(formatPenalties(k.penalties))}</td></tr>`).join('')}</tbody></table>
+  <p>Exported: ${new Date().toLocaleString()}</p>
+  <script>
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("service-worker.js").catch(err=>console.log("SW reg failed", err));
+}
+</script>
+</body></html>
+  `;
+  w.document.write(html); w.document.close(); w.focus();
+}
+
+function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function checkFinish(){
+  if(!state.lapLimit) return;
+  const max = Math.max(...state.karts.map(k=>k.laps||0));
+  if(max >= state.lapLimit){
+    // finish - alert leader
+    const leader = sortKarts()[0];
+    alert('Race finished. Leader: Kart '+leader.id);
+  }
+}
+
+function playClick(){
+  if(window.localStorage && localStorage.getItem('mkc_sound')==='off') return;
+  try{ const a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA='); a.play().catch(()=>{}); }catch(e){}
+}
+
+function toggleSound(){
+  const cur = localStorage.getItem('mkc_sound') || 'on';
+  const nxt = cur==='on'?'off':'on'; localStorage.setItem('mkc_sound',nxt); $('#toggleSoundBtn').textContent = 'Sound: '+(nxt==='on'?'On':'Off');
+}
+
+function saveExplicit(){
+  localStorage.setItem('mkc_saved_race', JSON.stringify(state));
+  alert('Saved to browser storage (Load saved to restore).');
+}
+
+function loadSaved(){
+  const raw = localStorage.getItem('mkc_saved_race');
+  if(!raw) return alert('No saved race found');
+  state = JSON.parse(raw);
+  renderSetupList(); renderLapButtons(); renderTable();
+  alert('Loaded saved race.');
+}
+
+// Helpers for UI events
+document.getElementById('addKartsBtn').onclick = addKartsFromInput;
+document.getElementById('clearKartsBtn').onclick = clearKarts;
+document.getElementById('startRaceBtn').onclick = startRace;
+document.getElementById('newRaceBtn').onclick = newRace;
+document.getElementById('exportCsv').onclick = exportCsv;
+document.getElementById('printBtn').onclick = ()=>{ previewPrint(); };
+document.getElementById('saveBtn').onclick = saveExplicit;
+document.getElementById('loadSavedBtn').onclick = loadSaved;
+document.getElementById('penaltyQuickBtn').onclick = ()=>{ openPenalty(''); $('#penAmount').value=5; $('#penType').value='time'; };
+document.getElementById('applyPen').onclick = applyPenalty;
+document.getElementById('cancelPen').onclick = cancelPenalty;
+document.getElementById('undoBtn').onclick = undoLast;
+document.getElementById('exportCsv').onclick = exportCsv;
+document.getElementById('previewBtn').onclick = previewPrint;
+document.getElementById('toggleSoundBtn').onclick = toggleSound;
+document.getElementById('helpBtn').onclick = ()=>{ alert('Instructions:\\n1) Add kart numbers, set laps if needed.\\n2) Start race.\\n3) Use big buttons to record laps.\\n4) Use Penalty to add time/lap penalties.\\n5) Export CSV or Print results.'); };
+document.getElementById('darkBtn').onclick = ()=>{ document.body.classList.toggle('dark'); alert('Theme toggle placeholder — will add real themes later.'); };
+document.getElementById('addKartsBtn').addEventListener('keydown', e => e.stopPropagation());
+
+// small clock
+setInterval(()=>{ $('#clock').textContent = new Date().toLocaleString(); }, 1000);
+
+// initial load
+loadStateFromTemp();
+renderSetupList(); renderLapButtons(); renderTable();
+
+// Save to local storage frequently
+setInterval(()=>saveStateToTemp(),2000);
+
+// Expose some functions to global for inline onclick on table buttons
+window.recordLap = recordLap;
+window.openPenalty = openPenalty;
+
+</script>
+
+<!-- APPENDED ENHANCEMENTS: timer, per-kart finish (no alerts), disabled buttons, nicer preview -->
+<style>
+  .finished-kart{background:#28a745 !important;color:white !important;pointer-events:none;opacity:0.85;}
+  #raceTimer{font-weight:700;padding:6px 8px;border-radius:6px;margin-right:8px;display:inline-block}
+  .timer-running{background:#28a745;color:white;}
+  .timer-paused{background:#dc3545;color:white;}
+  .mkc-toast{position:fixed;right:18px;top:18px;background:rgba(0,0,0,0.85);color:white;padding:10px 14px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.18);z-index:9999;opacity:1;transition:opacity .35s ease;}
+</style>
+
+<script>
+(function(){
+  // Robust enhancements appended after original script.
+  // Goals:
+  // - Add a race timer in dashboard (green when running, red when paused)
+  // - Stop timer after last kart finishes
+  // - Make finished kart's big button green and disable it (only that kart)
+  // - Disable corresponding "+ Lap" buttons in the table for that kart
+  // - Remove blocking alerts for per-kart finishes (no alert on individual kart finish)
+  // - Show a small non-blocking toast when full race finishes (all karts done)
+  // - Improve previewPrint appearance (no destructive changes to original functions)
+
+  // small utility: non-blocking toast
+  function toast(msg, time=3000){
+    try{
+      const t = document.createElement('div');
+      t.className = 'mkc-toast';
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(()=>{ t.style.opacity='0'; setTimeout(()=>t.remove(),350); }, time);
+    }catch(e){ console.warn(e); }
+  }
+
+  // ensure race timer element exists (insert before pause button)
+  function ensureTimerElement(){
+    if(document.getElementById('raceTimer')) return;
+    const pauseBtn = document.getElementById('pauseBtn');
+    if(!pauseBtn) return;
+    const span = document.createElement('span');
+    span.id = 'raceTimer';
+    span.className = 'timer-paused';
+    span.textContent = '00:00';
+    pauseBtn.parentNode.insertBefore(span, pauseBtn);
+  }
+  ensureTimerElement();
+
+  // timer state
+  let _timerInterval = null;
+  let _timerStart = null;   // timestamp when current run started
+  let _timerAccum = 0;      // accumulated ms from previous runs
+  let _timerRunning = false;
+  let _timerStopped = false;
+
+  function formatMs(ms){
+    const total = Math.floor(ms/1000);
+    const m = String(Math.floor(total/60)).padStart(2,'0');
+    const s = String(total%60).padStart(2,'0');
+    return `${m}:${s}`;
+  }
+
+  function updateTimerDisplay(ms){
+    const el = document.getElementById('raceTimer');
+    if(el) el.textContent = formatMs(ms);
+  }
+
+  function startMKCTimer(){
+    if(_timerStopped) return;
+    if(_timerRunning) return;
+    _timerStart = Date.now();
+    const el = document.getElementById('raceTimer');
+    if(el){ el.classList.remove('timer-paused'); el.classList.add('timer-running'); }
+    _timerInterval = setInterval(()=>{
+      if(state.paused) return;
+      const elapsed = _timerAccum + (Date.now() - _timerStart);
+      updateTimerDisplay(elapsed);
+    }, 250);
+    _timerRunning = true;
+  }
+
+  function pauseMKCTimer(){
+    if(!_timerRunning) return;
+    _timerAccum += Date.now() - _timerStart;
+    clearInterval(_timerInterval); _timerInterval = null;
+    _timerRunning = false;
+    const el = document.getElementById('raceTimer');
+    if(el){ el.classList.remove('timer-running'); el.classList.add('timer-paused'); }
+  }
+
+  function resumeMKCTimer(){
+    if(_timerStopped) return;
+    if(_timerRunning) return;
+    _timerStart = Date.now();
+    const el = document.getElementById('raceTimer');
+    if(el){ el.classList.remove('timer-paused'); el.classList.add('timer-running'); }
+    _timerInterval = setInterval(()=>{
+      if(state.paused) return;
+      const elapsed = _timerAccum + (Date.now() - _timerStart);
+      updateTimerDisplay(elapsed);
+    }, 250);
+    _timerRunning = true;
+  }
+
+  function stopMKCTimer(){
+    if(_timerInterval){ clearInterval(_timerInterval); _timerInterval = null; }
+    _timerRunning = false;
+    _timerStopped = true;
+    const el = document.getElementById('raceTimer');
+    if(el){ el.classList.remove('timer-running'); el.classList.add('timer-paused'); }
+  }
+
+  // Attach start behavior to startRaceBtn so it works even though original startRace is assigned earlier
+  const startBtn = document.getElementById('startRaceBtn');
+  if(startBtn){
+    startBtn.addEventListener('click', ()=>{
+      // schedule after original startRace runs
+      setTimeout(()=>{
+        if(state.started){
+          // reset timer state and start fresh
+          _timerAccum = 0; _timerStopped = false;
+          startMKCTimer();
+        }
+      }, 20);
+    });
+  }
+
+  // Pause button toggles state.paused and updates timer color
+  const pauseBtn = document.getElementById('pauseBtn');
+  if(pauseBtn){
+    pauseBtn.addEventListener('click', ()=>{
+      state.paused = !state.paused;
+      if(state.paused){
+        pauseMKCTimer();
+      } else {
+        // resume if race has started and not stopped
+        if(state.started && !_timerStopped) resumeMKCTimer();
+      }
+    });
+  }
+
+  // Apply finished styling and disable buttons for finished karts
+  function applyFinishedClasses(){
+    try{
+      // Big lap buttons
+      document.querySelectorAll('#lapButtons .lap-btn').forEach(btn=>{
+        const numEl = btn.querySelector('.kart-number');
+        const countEl = btn.querySelector('.lap-count');
+        if(!numEl) return;
+        const id = String(numEl.textContent).trim();
+        const kart = state.karts.find(k=>String(k.id)===id);
+        if(kart && state.lapLimit && kart.laps >= state.lapLimit){
+          btn.classList.add('finished-kart');
+          // disable clicking via pointer-events in CSS and remove onclick
+          btn.onclick = ()=>{};
+          if(countEl) countEl.textContent = kart.laps;
+        } else {
+          btn.classList.remove('finished-kart');
+          // reattach safe click handler
+          btn.onclick = ()=>{ if(state.paused) return; recordLap(id); };
+          if(countEl) countEl.textContent = kart ? kart.laps : '';
+        }
+      });
+
+      // Table "+ Lap" buttons (disable them for finished karts)
+      document.querySelectorAll('#resultsTable tbody tr').forEach(tr=>{
+        const kartCell = tr.children[1];
+        if(!kartCell) return;
+        const kartId = String(kartCell.textContent).trim();
+        const kart = state.karts.find(k=>String(k.id)===kartId);
+        const lapBtn = Array.from(tr.querySelectorAll('button')).find(b=>b.textContent && b.textContent.trim().startsWith('+'));
+        if(!lapBtn) return;
+        if(kart && state.lapLimit && kart.laps >= state.lapLimit){
+          lapBtn.disabled = true;
+          lapBtn.classList.add('finished-kart');
+        } else {
+          lapBtn.disabled = false;
+          lapBtn.classList.remove('finished-kart');
+        }
+      });
+    }catch(e){ console.error('applyFinishedClasses error', e); }
+  }
+
+  // Wrap renderLapButtons and renderTable so finished classes are applied after rendering
+  if(typeof renderLapButtons === 'function'){
+    const _origRenderLapButtons = renderLapButtons;
+    renderLapButtons = function(){
+      _origRenderLapButtons();
+      applyFinishedClasses();
+    };
+    window.renderLapButtons = renderLapButtons;
+  }
+  if(typeof renderTable === 'function'){
+    const _origRenderTable = renderTable;
+    renderTable = function(){
+      _origRenderTable();
+      applyFinishedClasses();
+    };
+    window.renderTable = renderTable;
+  }
+
+  // Override checkFinish to remove alert per-kart and stop timer after all finished.
+  // The original checkFinish used an alert; we replace it with gentle behavior.
+  window.checkFinish = function(){
+    if(!state.lapLimit) return;
+    // Apply finished per-kart
+    applyFinishedClasses();
+    // If all karts finished, stop timer and show toast
+    const allFinished = state.karts.length>0 && state.karts.every(k=>k.laps >= state.lapLimit);
+    if(allFinished){
+      // compute total time
+      let totalMs = _timerAccum;
+      if(_timerRunning) totalMs += Date.now() - _timerStart;
+      stopMKCTimer();
+      toast('🏁 Race finished — Total time: ' + formatMs(totalMs), 4000);
+    }
+  };
+
+  // Ensure applyFinishedClasses runs on load (if loading state)
+  setTimeout(()=>{ try{ applyFinishedClasses(); }catch(e){} }, 50);
+
+  // Replace previewPrint with a nicer version (uses existing helpers)
+  if(typeof previewPrint === 'function'){
+    const _origPreview = previewPrint;
+    previewPrint = function(){
+      const sorted = sortKarts(); const gaps = computeGaps(sorted);
+      const w = window.open('','_blank');
+      const html = `
+      <html><head><meta charset="utf-8"><title>Race Results</title>
+      <style>
+        body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;padding:28px;background:#f3f6fb;color:#222}
+        .card{max-width:900px;margin:24px auto;background:white;border-radius:10px;padding:20px;box-shadow:0 8px 30px rgba(15,23,42,0.08)}
+        h1{margin:0 0 12px 0;color:#0b5cff;font-size:20px}
+        table{width:100%;border-collapse:collapse;margin-top:12px}
+        th,td{padding:10px;text-align:left;border-bottom:1px solid #eee}
+        th{background:linear-gradient(180deg,#0b5cff,#0a4fe0);color:white;font-weight:600}
+        tr:nth-child(odd){background:#fafcff}
+        .meta{display:flex;justify-content:space-between;color:#555;margin-top:10px;font-size:13px}
+        .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#eef7ff;color:#084fad;font-weight:700}
+        .small-muted{color:#666;font-size:12px;margin-top:10px}
+      </style>
+        <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0b5cff">
+</head><body>
+        <div class="card">
+          <h1>Race Results — ${escapeHtml(state.raceName||'Untitled')}</h1>
+          <div class="meta"><div class="badge">Laps to finish: ${escapeHtml(String(state.lapLimit || '—'))}</div><div>${new Date().toLocaleString()}</div></div>
+          <table><thead><tr><th>Pos</th><th>Kart</th><th>Laps</th><th>Gap</th><th>Status</th><th>Penalties</th></tr></thead>
+          <tbody>
+            ${sorted.map((k,idx)=>`<tr>
+              <td>${idx+1}</td>
+              <td>${k.id}</td>
+              <td>${k.laps}</td>
+              <td>${gaps[k.id]||''}</td>
+              <td>${k.laps < (sorted[0].laps - 0) - 0 ? 'Lapped' : 'Racing'}</td>
+              <td>${escapeHtml(formatPenalties(k.penalties))}</td>
+            </tr>`).join('')}
+          </tbody></table>
+          <div class="small-muted">Exported: ${new Date().toLocaleString()}</div>
+        </div>
+      <script>
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("service-worker.js").catch(err=>console.log("SW reg failed", err));
+}
+</script>
+</body></html>
+      `;
+      w.document.write(html); w.document.close(); w.focus();
+    };
+    window.previewPrint = previewPrint;
+  }
+
+})(); // end enhancements IIFE
+</script>
+
+<script>
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("service-worker.js").catch(err=>console.log("SW reg failed", err));
+}
+</script>
+</body>
+</html>
